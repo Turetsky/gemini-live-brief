@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Live → Claude Code Brief</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    max-width: 820px; margin: 0 auto; padding: 24px; background: #0f1115; color: #e7e9ee; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #8b93a7; font-size: 13px; margin: 0 0 18px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  input[type=password], input[type=text] { flex: 1; min-width: 220px; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid #2a2f3a; background: #171a21; color: #e7e9ee; font-size: 14px; }
+  label.chk { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #c3c9d6; }
+  button { padding: 10px 18px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600;
+    cursor: pointer; background: #3b82f6; color: white; }
+  button.stop { background: #ef4444; }
+  button.save { background: #22c55e; }
+  button.ghost { background: #2a2f3a; color: #e7e9ee; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #status { padding: 10px 14px; border-radius: 8px; background: #171a21; border: 1px solid #2a2f3a;
+    font-size: 13px; margin-bottom: 14px; min-height: 20px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #6b7280; margin-right: 8px; }
+  .dot.live { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .dot.err { background: #ef4444; }
+  .dot.work { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+  #log { background: #171a21; border: 1px solid #2a2f3a; border-radius: 8px; padding: 14px;
+    height: 260px; overflow-y: auto; font-size: 14px; line-height: 1.5; margin-bottom: 14px; }
+  .line { margin-bottom: 8px; }
+  .who { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .you .who { color: #60a5fa; } .ai .who { color: #34d399; }
+  .settings { font-size: 13px; color: #8b93a7; }
+  .settings input[type=number] { width: 64px; padding: 6px 8px; border-radius: 6px; border: 1px solid #2a2f3a; background: #171a21; color: #e7e9ee; }
+  #briefWrap { display: none; margin-top: 8px; }
+  #brief { width: 100%; height: 260px; background: #0b0d11; border: 1px solid #2a2f3a; border-radius: 8px;
+    color: #cbd5e1; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; padding: 12px; }
+  .hint { font-size: 12.5px; color: #8b93a7; margin-top: 6px; }
+  code { background: #171a21; padding: 1px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>Gemini Live → Claude Code brief</h1>
+  <p class="sub">Talk while sharing a Chrome tab. When done, it writes a Markdown brief for Claude Code and downloads it.</p>
+
+  <div class="row"><input id="key" type="password" placeholder="Gemini API key"></div>
+  <div class="row">
+    <label class="chk"><input id="useScreen" type="checkbox" checked> Share my screen / tab</label>
+    <span class="settings">frame every <input id="frameSec" type="number" min="1" max="30" value="2"> sec</span>
+  </div>
+  <div class="row">
+    <label class="chk">Mode
+      <select id="mode" style="padding:8px;border-radius:6px;border:1px solid #2a2f3a;background:#171a21;color:#e7e9ee;font-size:14px">
+        <option value="fast">Fast — instant (~0.5s)</option>
+        <option value="balanced">Balanced — flash + thinking (~1.5s)</option>
+        <option value="rich">Rich voice — native audio (~1.5s)</option>
+        <option value="max">Max — native audio + thinking</option>
+      </select>
+    </label>
+  </div>
+  <div class="row">
+    <label class="chk">Voice
+      <select id="voice" style="padding:8px;border-radius:6px;border:1px solid #2a2f3a;background:#171a21;color:#e7e9ee;font-size:14px">
+        <optgroup label="Male">
+          <option value="Charon">Charon — deep male</option>
+          <option value="Orus">Orus — firm male</option>
+          <option value="Fenrir">Fenrir — energetic male</option>
+          <option value="Puck">Puck — upbeat male</option>
+        </optgroup>
+        <optgroup label="Female">
+          <option value="Kore">Kore — firm female</option>
+          <option value="Aoede">Aoede — breezy female</option>
+          <option value="Leda">Leda — youthful female</option>
+          <option value="Zephyr">Zephyr — bright female</option>
+        </optgroup>
+      </select>
+    </label>
+  </div>
+  <details style="margin-bottom:12px">
+    <summary style="cursor:pointer;color:#c3c9d6;font-size:14px">▸ Context (optional) — background so Gemini knows your projects (e.g. what "frontdesk" is)</summary>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="ctxFile" accept=".md,.txt,text/*">
+      <button id="ctxClear" class="ghost" type="button">Clear</button>
+    </div>
+    <textarea id="ctx" spellcheck="false" placeholder="e.g. 'Frontdesk' is my React dashboard for... My stack is... Facts Gemini should know before we talk..." style="width:100%;height:120px;background:#0b0d11;border:1px solid #2a2f3a;border-radius:8px;color:#cbd5e1;font-size:13px;padding:10px"></textarea>
+  </details>
+
+  <div class="row">
+    <button id="startBtn">▶ Start</button>
+    <button id="saveBtn" class="save" disabled>🏁 End &amp; Save Brief</button>
+    <button id="stopBtn" class="stop" disabled>■ Stop (no brief)</button>
+  </div>
+
+  <div id="status"><span class="dot" id="dot"></span><span id="statusText">Idle. Press Start.</span></div>
+  <div id="log"></div>
+
+  <div id="briefWrap">
+    <div class="row">
+      <strong style="color:#22c55e">Brief ready ↓</strong>
+      <button id="copyBtn" class="ghost">Copy</button>
+      <button id="dlBtn" class="ghost">Download again</button>
+    </div>
+    <textarea id="brief" spellcheck="false"></textarea>
+    <div class="hint">Saved to your <b>Downloads</b> folder. In Claude Code (WSL) read the newest one with:<br>
+      <code>ls -t /mnt/c/Users/yjtur/Downloads/claude-brief-*.md | head -1</code></div>
+  </div>
+
+<script>
+const MODEL_LIVE = "gemini-2.5-flash-native-audio-preview-12-2025";   // highest-quality native-audio Live model
+const MODEL_TEXT = "gemini-2.5-pro";                 // writes the brief (high + reasoning)
+const SYSTEM_PROMPT =
+  "You are a friendly, concise planning partner. The user is sharing their screen (websites / Chrome tabs) " +
+  "and talking through something they want their coding agent to build later. Ask brief clarifying questions, " +
+  "confirm what you see on screen, and keep spoken replies short. You are NOT writing code — you are helping " +
+  "them think it through so a clear brief can be produced afterward. " +
+  "Always speak and respond in English, even if the user's accent or a mis-transcription looks like another language.";
+
+let ws=null, micCtx=null, micStream=null, micProc=null, micZeroGain=null;
+let playCtx=null, playHead=0, scheduled=new Set();
+let screenStream=null, screenTimer=null, screenVideo=null, lastFrameB64=null;
+let running=false, convo=[], active=false, reconnects=0;
+
+const $=id=>document.getElementById(id);
+const keyEl=$("key"), dot=$("dot"), statusText=$("statusText"), log=$("log");
+keyEl.value = localStorage.getItem("gemKey") || "YOUR_GEMINI_API_KEY";
+$("ctx").value = localStorage.getItem("gemCtx") || "";
+$("ctx").oninput = ()=> localStorage.setItem("gemCtx", $("ctx").value);
+$("voice").value = localStorage.getItem("gemVoice") || "Charon";
+$("voice").onchange = ()=> localStorage.setItem("gemVoice", $("voice").value);
+$("mode").value = localStorage.getItem("gemMode") || "fast";
+$("mode").onchange = ()=> localStorage.setItem("gemMode", $("mode").value);
+$("ctxFile").onchange = async e => { const f=e.target.files[0]; if(!f) return; $("ctx").value = await f.text(); localStorage.setItem("gemCtx",$("ctx").value); };
+$("ctxClear").onclick = ()=>{ $("ctx").value=""; localStorage.removeItem("gemCtx"); };
+
+function setStatus(t,k){ statusText.textContent=t; dot.className="dot"+(k?(" "+k):""); }
+let lastWho=null,lastSpan=null;
+function addTranscript(who,text){
+  if(!text) return;
+  convo.push({who,text});
+  if(who!==lastWho){
+    const line=document.createElement("div");
+    line.className="line "+(who==="you"?"you":"ai");
+    line.innerHTML='<span class="who">'+(who==="you"?"You":"Gemini")+'</span><br>';
+    lastSpan=document.createElement("span"); line.appendChild(lastSpan);
+    log.appendChild(line); lastWho=who;
+  }
+  lastSpan.textContent+=text; log.scrollTop=log.scrollHeight;
+}
+function bytesToB64(b){ let s=""; for(let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); }
+function b64ToBytes(b64){ const bin=atob(b64), a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return a; }
+function sendJson(o){ if(ws&&ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify(o)); }
+
+async function start(){
+  const key=keyEl.value.trim();
+  if(!key||key.indexOf("__GEMINI")===0){ setStatus("Enter your Gemini API key.","err"); return; }
+  localStorage.setItem("gemKey",key);
+  $("startBtn").disabled=true; convo=[]; log.innerHTML=""; $("briefWrap").style.display="none"; lastWho=null;
+  try{
+    setStatus("Requesting microphone…");
+    micStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if($("useScreen").checked){
+      setStatus("Pick the Chrome tab / screen to share…");
+      screenStream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:2},audio:false});
+    }
+    active=true; reconnects=0;
+    connect();
+  }catch(err){ setStatus("Couldn't start: "+err.message,"err"); cleanup(); }
+}
+
+function connect(){
+  const key=keyEl.value.trim();
+  const ctx=($("ctx").value||"").trim();
+  const sysText = SYSTEM_PROMPT + (ctx ? "\n\nBACKGROUND CONTEXT from the user (use this to understand what you see and what they mean):\n"+ctx : "");
+  const voiceName = $("voice").value || "Charon";
+  const M = ({ fast:["gemini-3.1-flash-live-preview",0], balanced:["gemini-3.1-flash-live-preview",-1],
+    rich:["gemini-2.5-flash-native-audio-preview-12-2025",0], max:["gemini-2.5-flash-native-audio-preview-12-2025",-1] })[$("mode").value] || ["gemini-3.1-flash-live-preview",0];
+  const modelName=M[0], think=M[1];
+  setStatus(reconnects>0 ? ("Reconnecting…") : "Connecting to Gemini…", reconnects>0?"work":null);
+  const url="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="+encodeURIComponent(key);
+  ws=new WebSocket(url);
+  ws.onopen=()=>{ sendJson({setup:{ model:"models/"+modelName,
+    generationConfig:{ responseModalities:["AUDIO"], thinkingConfig:{ thinkingBudget:think }, speechConfig:{ languageCode:"en-US", voiceConfig:{ prebuiltVoiceConfig:{ voiceName:voiceName } } } },
+    systemInstruction:{parts:[{text:sysText}]}, inputAudioTranscription:{}, outputAudioTranscription:{} }});
+    setStatus("Setting up…"); };
+  ws.onmessage=onMessage;
+  ws.onerror=()=>{};
+  ws.onclose=e=>{
+    if(!active){ if(e.code!==1000 && e.reason) setStatus("Connection closed: "+e.reason,"err"); return; }
+    flushPlayback();
+    if(reconnects < 6){
+      reconnects++;
+      const delay=Math.min(4000, 500*Math.pow(2,reconnects-1));
+      setStatus("Connection blip — reconnecting in "+(delay/1000)+"s… (try "+reconnects+"/6)","work");
+      setTimeout(()=>{ if(active) connect(); }, delay);
+    } else {
+      setStatus("Couldn't reconnect after 6 tries — press Start again."+(e.reason?" ("+e.reason+")":""),"err");
+      active=false; cleanup();
+    }
+  };
+}
+
+async function onMessage(ev){
+  let data=ev.data; if(data instanceof Blob) data=await data.text();
+  let m; try{ m=JSON.parse(data); }catch{ return; }
+  if(m.setupComplete){ running=true; reconnects=0; $("stopBtn").disabled=false; $("saveBtn").disabled=false;
+    setStatus("Live — talk. "+(screenStream?"Sharing screen.":""),"live");
+    if(!micCtx) beginMic(); if(screenStream && !screenTimer) beginScreen(); return; }
+  const sc=m.serverContent; if(!sc) return;
+  if(sc.interrupted) flushPlayback();
+  if(sc.modelTurn&&sc.modelTurn.parts) for(const p of sc.modelTurn.parts) if(p.inlineData&&p.inlineData.data) playAudio(p.inlineData.data);
+  if(sc.inputTranscription&&sc.inputTranscription.text) addTranscript("you",sc.inputTranscription.text);
+  if(sc.outputTranscription&&sc.outputTranscription.text) addTranscript("ai",sc.outputTranscription.text);
+}
+
+function beginMic(){
+  micCtx=new AudioContext({sampleRate:16000});
+  const src=micCtx.createMediaStreamSource(micStream);
+  micProc=micCtx.createScriptProcessor(4096,1,1); src.connect(micProc);
+  micZeroGain=micCtx.createGain(); micZeroGain.gain.value=0; micProc.connect(micZeroGain); micZeroGain.connect(micCtx.destination);
+  micProc.onaudioprocess=e=>{ const inp=e.inputBuffer.getChannelData(0); const pcm=new Int16Array(inp.length);
+    for(let i=0;i<inp.length;i++){ let s=Math.max(-1,Math.min(1,inp[i])); pcm[i]=s<0?s*0x8000:s*0x7fff; }
+    sendJson({realtimeInput:{audio:{data:bytesToB64(new Uint8Array(pcm.buffer)),mimeType:"audio/pcm;rate=16000"}}}); };
+}
+function beginScreen(){
+  screenVideo=document.createElement("video"); screenVideo.srcObject=screenStream; screenVideo.muted=true; screenVideo.play();
+  const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
+  screenStream.getVideoTracks()[0].onended=()=>{ if(screenTimer) clearInterval(screenTimer); screenStream=null;
+    if(running) setStatus("Live — screen stopped, voice on.","live"); };
+  const everyMs=Math.max(1,parseInt($("frameSec").value||"2",10))*1000;
+  screenTimer=setInterval(()=>{ if(!screenVideo.videoWidth) return;
+    const scale=Math.min(1,1280/screenVideo.videoWidth);
+    canvas.width=Math.round(screenVideo.videoWidth*scale); canvas.height=Math.round(screenVideo.videoHeight*scale);
+    ctx.drawImage(screenVideo,0,0,canvas.width,canvas.height);
+    lastFrameB64=canvas.toDataURL("image/jpeg",0.7).split(",")[1];
+    sendJson({realtimeInput:{video:{data:lastFrameB64,mimeType:"image/jpeg"}}}); },everyMs);
+}
+function playAudio(b64){ if(!playCtx) playCtx=new AudioContext({sampleRate:24000});
+  const pcm=new Int16Array(b64ToBytes(b64).buffer); const buf=playCtx.createBuffer(1,pcm.length,24000);
+  const ch=buf.getChannelData(0); for(let i=0;i<pcm.length;i++) ch[i]=pcm[i]/32768;
+  const s=playCtx.createBufferSource(); s.buffer=buf; s.connect(playCtx.destination);
+  const now=playCtx.currentTime; if(playHead<now) playHead=now; s.start(playHead); playHead+=buf.duration;
+  scheduled.add(s); s.onended=()=>scheduled.delete(s); }
+function flushPlayback(){ scheduled.forEach(s=>{try{s.stop()}catch(e){}}); scheduled.clear(); playHead=0; }
+
+// ---- Build the brief with a normal (text) Gemini call, then download ----
+function transcriptText(){
+  const parts=[]; let cur=null;
+  for(const t of convo){ if(!cur||cur.who!==t.who){ cur={who:t.who,text:""}; parts.push(cur); } cur.text+=t.text; }
+  return parts.map(p=>(p.who==="you"?"USER":"GEMINI")+": "+p.text.trim()).join("\n\n");
+}
+async function endAndSave(){
+  const key=keyEl.value.trim();
+  setStatus("Ending session, writing brief…","work");
+  running=false; active=false; if(ws) ws.close(); teardownMedia(); $("saveBtn").disabled=true; $("stopBtn").disabled=true;
+  const convoText=transcriptText();
+  const ctxNote=($("ctx").value||"").trim();
+  if(!convoText){ setStatus("Nothing was said — no brief to write.","err"); $("startBtn").disabled=false; return; }
+  const prompt=
+`You are writing a task brief for an autonomous coding agent called "Claude Code".
+Below is a rough, auto-transcribed voice conversation where the user talked through what they want built while sharing their screen (websites / Chrome tabs). Transcription may have errors — infer intent sensibly.
+
+Write a clear, concrete implementation brief in GitHub-flavored Markdown with EXACTLY these sections:
+
+# Task Brief
+## Goal
+(1-2 sentences)
+## Context
+(what we were looking at, sites/URLs/tabs mentioned, current situation)
+## Requirements
+(concrete bullet points)
+## Suggested steps
+(ordered list)
+## Acceptance criteria
+(how we know it's done)
+## Open questions
+(anything ambiguous Claude Code should confirm before building)
+
+Output ONLY the markdown. Be specific.
+
+${ctxNote ? "--- BACKGROUND CONTEXT (from the user) ---\n"+ctxNote+"\n\n" : ""}--- TRANSCRIPT ---
+${convoText}`;
+  try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_TEXT}:generateContent?key=`+encodeURIComponent(key),
+      { method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{temperature:0.4} }) });
+    const j=await r.json();
+    if(!r.ok){ throw new Error((j.error&&j.error.message)||("HTTP "+r.status)); }
+    const md=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts&&j.candidates[0].content.parts[0].text)||"(empty)";
+    $("brief").value=md; $("briefWrap").style.display="block";
+    downloadBrief(md);
+    setStatus("Brief written & downloaded ✔","live");
+  }catch(err){ setStatus("Brief failed: "+err.message+" (transcript is still shown below to copy)","err");
+    $("brief").value=convoText; $("briefWrap").style.display="block"; }
+  $("startBtn").disabled=false;
+}
+function stamp(){ const d=new Date(), p=n=>String(n).padStart(2,"0");
+  return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds()); }
+function downloadBrief(md){
+  const blob=new Blob([md],{type:"text/markdown"}); const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download="claude-brief-"+stamp()+".md"; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+function stop(){ active=false; running=false; if(ws) ws.close(); cleanup(); setStatus("Stopped.",""); }
+function teardownMedia(){
+  if(screenTimer){ clearInterval(screenTimer); screenTimer=null; }
+  if(micProc){ micProc.onaudioprocess=null; try{micProc.disconnect()}catch(e){} micProc=null; }
+  if(micCtx){ micCtx.close(); micCtx=null; }
+  if(playCtx){ flushPlayback(); playCtx.close(); playCtx=null; }
+  if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
+  if(screenStream){ screenStream.getTracks().forEach(t=>t.stop()); screenStream=null; }
+}
+function cleanup(){ running=false; active=false; $("startBtn").disabled=false; $("stopBtn").disabled=true; $("saveBtn").disabled=true; teardownMedia(); lastWho=null; }
+
+$("startBtn").onclick=start;
+$("saveBtn").onclick=endAndSave;
+$("stopBtn").onclick=stop;
+$("copyBtn").onclick=()=>{ $("brief").select(); document.execCommand("copy"); };
+$("dlBtn").onclick=()=>downloadBrief($("brief").value);
+</script>
+</body>
+</html>
